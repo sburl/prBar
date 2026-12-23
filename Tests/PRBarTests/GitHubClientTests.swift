@@ -113,6 +113,32 @@ final class GitHubClientTests: XCTestCase {
         XCTAssertEqual(snapshot.menuBarTitle(includeDependabot: false), "1·1")
     }
 
+    func testFetchPerRepoFallbackShowsNoCheckGlyph() async throws {
+        let repos = [TrackedRepo(owner: "octocat", name: "one", shortLabel: "O1")]
+        let runner = MockRunner { _, arguments in
+            if arguments.contains("graphql") {
+                // Not valid batched JSON, so fetchDashboard falls back to `gh pr list`.
+                return ProcessResult(exitCode: 0, stdout: Data("7\n".utf8), stderr: Data())
+            }
+            let json = """
+            [{"author":{"login":"octocat"},"isDraft":false,"number":3,"title":"pr","url":"https://github.com/octocat/one/pull/3"}]
+            """
+            return ProcessResult(exitCode: 0, stdout: Data(json.utf8), stderr: Data())
+        }
+
+        let client = try GitHubClient(
+            runner: runner,
+            ghURL: URL(fileURLWithPath: "/usr/bin/gh")
+        )
+        let snapshot = await client.fetchDashboard(repos: repos, now: Date(timeIntervalSince1970: 0))
+        let pr = try XCTUnwrap(snapshot.repos.first?.pullRequests.first)
+        XCTAssertNil(pr.checkStatus)
+        XCTAssertFalse(pr.isInMergeQueue)
+        XCTAssertEqual(pr.checkGlyphs, "·")
+        XCTAssertNil(pr.checkSummary)
+        XCTAssertEqual(pr.menuTitle(markDependabot: true), "       ·  #3  pr")
+    }
+
     func testBatchedGraphQLDashboard() async throws {
         let repos = [
             TrackedRepo(owner: "octocat", name: "one", shortLabel: "O1"),

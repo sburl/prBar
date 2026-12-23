@@ -200,8 +200,9 @@ public struct PullRequest: Equatable, Sendable, Identifiable {
     }
 
     /// Fixed-width opened date so submenu rows line up: `08-12`.
-    /// Uses the Mac's time zone, so a PR opened late in the evening shows the local day.
-    public func openedDateLabel(in timeZone: TimeZone = .current) -> String {
+    /// Uses the Mac's time zone (`autoupdatingCurrent`, so a zone change shows after the next
+    /// refresh), so a PR opened late in the evening shows the local day.
+    public func openedDateLabel(in timeZone: TimeZone = .autoupdatingCurrent) -> String {
         guard let createdAt else { return "     " }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -243,7 +244,7 @@ public struct PullRequest: Equatable, Sendable, Identifiable {
     public func menuTitle(
         markDependabot: Bool,
         titleLimit: Int = 72,
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .autoupdatingCurrent
     ) -> String {
         var prefix = "#\(number)"
         if isDraft { prefix += " [draft]" }
