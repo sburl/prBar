@@ -100,6 +100,15 @@ public struct GitHubClient: Sendable {
         var snapshots: [RepoSnapshot]
         do {
             snapshots = try await fetchAllViaGraphQL(repos: repos)
+        } catch let error as GitHubError where Self.isStackSchemaError(error) {
+            // Stacked PRs are a preview API: when the schema rejects the stack
+            // fields (GHES, a rename), retry the same batched query without
+            // them so branch counts and review glyphs survive.
+            do {
+                snapshots = try await fetchAllViaGraphQL(repos: repos, includeStack: false)
+            } catch {
+                snapshots = await fetchPerRepo(repos: repos)
+            }
         } catch {
             // One gh call for everything is the fast path; fall back to
             // per-repo REST calls if the batched query fails outright.
@@ -137,9 +146,16 @@ public struct GitHubClient: Sendable {
     private static let pullRequestPageSize = 100
     private static let maxPullRequestPages = 10
 
-    func fetchAllViaGraphQL(repos: [TrackedRepo]) async throws -> [RepoSnapshot] {
+    /// GraphQL rejects the whole query on an unknown field, so a schema without
+    /// the stack fields surfaces as a gh failure that names them.
+    static func isStackSchemaError(_ error: GitHubError) -> Bool {
+        guard case let .commandFailed(_, stderr) = error else { return false }
+        return stderr.lowercased().contains("stack")
+    }
+
+    func fetchAllViaGraphQL(repos: [TrackedRepo], includeStack: Bool = true) async throws -> [RepoSnapshot] {
         let fragments = repos.enumerated().map { index, repo in
-            Self.repoFragment(alias: "r\(index)", repo: repo, after: nil)
+            Self.repoFragment(alias: "r\(index)", repo: repo, after: nil, includeStack: includeStack)
         }
         let query = "query { \(fragments.joined(separator: " ")) }"
         let response = try await runGraphQL(query: query)
@@ -154,7 +170,11 @@ public struct GitHubClient: Sendable {
             var pageInfo = node.pullRequests.pageInfo
             var pages = 1
             while pageInfo.hasNextPage, let cursor = pageInfo.endCursor, pages < Self.maxPullRequestPages {
-                guard let next = try? await fetchPullRequestPage(repo: repo, after: cursor) else { break }
+                guard let next = try? await fetchPullRequestPage(
+                    repo: repo,
+                    after: cursor,
+                    includeStack: includeStack
+                ) else { break }
                 pulls += next.nodes.map { $0.pullRequest(repoID: repo.id) }
                 pageInfo = next.pageInfo
                 pages += 1
@@ -170,9 +190,11 @@ public struct GitHubClient: Sendable {
 
     private func fetchPullRequestPage(
         repo: TrackedRepo,
-        after cursor: String
+        after cursor: String,
+        includeStack: Bool
     ) async throws -> GHGraphPullRequests {
-        let query = "query { \(Self.repoFragment(alias: "r0", repo: repo, after: cursor)) }"
+        let fragment = Self.repoFragment(alias: "r0", repo: repo, after: cursor, includeStack: includeStack)
+        let query = "query { \(fragment) }"
         let response = try await runGraphQL(query: query)
         guard let node = response["r0"] ?? nil else {
             throw GitHubError.invalidJSON("missing repository node for \(repo.fullName)")
@@ -200,8 +222,14 @@ public struct GitHubClient: Sendable {
 
     /// Owner and name are validated against GitHub's allowed characters at
     /// parse time, so direct interpolation into the query is safe.
-    private static func repoFragment(alias: String, repo: TrackedRepo, after: String?) -> String {
+    private static func repoFragment(
+        alias: String,
+        repo: TrackedRepo,
+        after: String?,
+        includeStack: Bool
+    ) -> String {
         let afterArg = after.map { ", after: \"\($0)\"" } ?? ""
+        let stackFields = includeStack ? " stackEntry { position stack { id number size } }" : ""
         return """
         \(alias): repository(owner: "\(repo.owner)", name: "\(repo.name)") { \
         refs(refPrefix: "refs/heads/") { totalCount } \
@@ -210,7 +238,7 @@ public struct GitHubClient: Sendable {
         pageInfo { hasNextPage endCursor } \
         nodes { number title url isDraft createdAt \
         author { login } reviewDecision isInMergeQueue \
-        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } } } } }
+        commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }\(stackFields) } } }
         """
     }
 
@@ -329,6 +357,28 @@ struct GHGraphPullRequest: Decodable {
     let reviewDecision: String?
     let isInMergeQueue: Bool?
     let commits: Commits?
+    let stackEntry: Lenient<StackEntry>?
+
+    /// Preview field: a shape we don't recognise decodes to nil instead of
+    /// failing the whole dashboard response.
+    struct Lenient<Wrapped: Decodable>: Decodable {
+        let value: Wrapped?
+
+        init(from decoder: any Decoder) throws {
+            value = try? Wrapped(from: decoder)
+        }
+    }
+
+    struct StackEntry: Decodable {
+        struct Stack: Decodable {
+            let id: String
+            let number: Int
+            let size: Int
+        }
+
+        let position: Int
+        let stack: Stack?
+    }
 
     struct Commits: Decodable {
         struct Node: Decodable {
@@ -358,7 +408,12 @@ struct GHGraphPullRequest: Decodable {
             reviewDecision: reviewDecision.flatMap(ReviewDecision.init(rawValue:)),
             checkStatus: (commits?.nodes.last?.commit.statusCheckRollup?.state)
                 .flatMap(CheckStatus.init(rollupState:)),
-            isInMergeQueue: isInMergeQueue ?? false
+            isInMergeQueue: isInMergeQueue ?? false,
+            stack: stackEntry?.value.flatMap { entry in
+                entry.stack.map {
+                    StackInfo(id: $0.id, number: $0.number, position: entry.position, size: $0.size)
+                }
+            }
         )
     }
 }

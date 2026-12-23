@@ -251,8 +251,14 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         to menu: NSMenu,
         markDependabot: Bool = true
     ) {
-        for pr in pulls {
-            menu.addItem(prMenuItem(pr, markDependabot: markDependabot))
+        // Stacks are grouped among regular PRs only; the Dependabot section stays flat.
+        let rows = markDependabot
+            ? StackGrouping.rows(for: pulls)
+            : pulls.map { StackGrouping.Row(pullRequest: $0, indent: 0) }
+        for row in rows {
+            let item = prMenuItem(row.pullRequest, markDependabot: markDependabot)
+            item.indentationLevel = row.indent
+            menu.addItem(item)
         }
     }
 
@@ -270,6 +276,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
         if let status = pr.statusSummary {
             tooltip += "\n\(status)"
+        }
+        if let stack = pr.stack {
+            tooltip += "\nStack #\(stack.number): \(stack.position) of \(stack.size)"
         }
         item.toolTip = tooltip
         return item
