@@ -13,6 +13,60 @@ private struct MockRunner: ProcessRunning {
     }
 }
 
+/// Records every gh invocation so tests can assert on the queries sent.
+private final class CallLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [[String]] = []
+
+    func record(_ arguments: [String]) {
+        lock.lock()
+        storage.append(arguments)
+        lock.unlock()
+    }
+
+    var calls: [[String]] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
+
+    /// The batched/paged dashboard queries, in call order.
+    var dashboardQueries: [String] {
+        calls
+            .compactMap { arguments in arguments.first(where: { $0.hasPrefix("query=") }) }
+            .filter { $0.contains("pullRequests(") }
+    }
+}
+
+/// SYNTHETIC fixture: built from the GraphQL schema introspected on 2026-11-02
+/// (`stackEntry { position stack { id number size } }`), not captured from a
+/// real stacked PR. Replace with a live response when one is available (GIT-10051).
+private func stackDashboardJSON(
+    stackEntries: [String],
+    hasNextPage: Bool = false,
+    firstNumber: Int = 1
+) -> String {
+    let nodes = stackEntries.enumerated().map { offset, entry -> String in
+        let number = firstNumber + offset
+        return """
+        {"number":\(number),"title":"layer \(number)","url":"https://github.com/octocat/one/pull/\(number)",
+         "isDraft":false,"createdAt":"2026-08-12T10:00:00Z","author":{"login":"octocat"},
+         "reviewDecision":"APPROVED","isInMergeQueue":false,
+         "commits":{"nodes":[]}\(entry)}
+        """
+    }
+    let cursor = hasNextPage ? "\"CUR\"" : "null"
+    return """
+    {"data":{"r0":{"refs":{"totalCount":32},"pullRequests":{
+      "pageInfo":{"hasNextPage":\(hasNextPage),"endCursor":\(cursor)},
+      "nodes":[\(nodes.joined(separator: ","))]}}}}
+    """
+}
+
+private func stackEntryJSON(position: Int, size: Int = 3) -> String {
+    ",\"stackEntry\":{\"position\":\(position),\"stack\":{\"id\":\"PRS_kwDOsynthetic\",\"number\":5,\"size\":\(size)}}"
+}
+
 final class FoundationProcessRunnerTests: XCTestCase {
     func testRunCompletesAndCapturesStdout() async throws {
         let result = try await FoundationProcessRunner().run(
@@ -192,6 +246,132 @@ final class GitHubClientTests: XCTestCase {
         XCTAssertNil(unchecked.checkStatus)
         XCTAssertFalse(unchecked.isInMergeQueue)
         XCTAssertEqual(snapshots[1].error, "repo not found or inaccessible")
+    }
+
+    func testBatchedGraphQLDecodesStackEntry() async throws {
+        let json = stackDashboardJSON(stackEntries: [
+            stackEntryJSON(position: 2),
+            stackEntryJSON(position: 1),
+            stackEntryJSON(position: 4),
+        ])
+        let log = CallLog()
+        let runner = MockRunner { _, arguments in
+            log.record(arguments)
+            return ProcessResult(exitCode: 0, stdout: Data(json.utf8), stderr: Data())
+        }
+        let client = try GitHubClient(runner: runner, ghURL: URL(fileURLWithPath: "/usr/bin/gh"))
+
+        let snapshots = try await client.fetchAllViaGraphQL(repos: [TrackedRepo(owner: "octocat", name: "one")])
+        XCTAssertEqual(log.dashboardQueries.count, 1)
+        XCTAssertEqual(
+            log.dashboardQueries.first?.contains("stackEntry { position stack { id number size } }"),
+            true
+        )
+        let pulls = try XCTUnwrap(snapshots.first).pullRequests
+        XCTAssertEqual(
+            pulls.map(\.stack),
+            [
+                StackInfo(id: "PRS_kwDOsynthetic", number: 5, position: 2, size: 3),
+                StackInfo(id: "PRS_kwDOsynthetic", number: 5, position: 1, size: 3),
+                nil, // position 4 of 3 is out of range: treated as non-stacked
+            ]
+        )
+    }
+
+    func testNullStackEntryDecodesToNil() async throws {
+        // null, absent, a null parent stack, and an unrecognised shape all degrade to "not stacked".
+        let json = stackDashboardJSON(stackEntries: [
+            ",\"stackEntry\":null",
+            "",
+            ",\"stackEntry\":{\"position\":1,\"stack\":null}",
+            ",\"stackEntry\":{\"position\":\"first\",\"stack\":{\"id\":7}}",
+        ])
+        let runner = MockRunner { _, _ in
+            ProcessResult(exitCode: 0, stdout: Data(json.utf8), stderr: Data())
+        }
+        let client = try GitHubClient(runner: runner, ghURL: URL(fileURLWithPath: "/usr/bin/gh"))
+
+        let snapshots = try await client.fetchAllViaGraphQL(repos: [TrackedRepo(owner: "octocat", name: "one")])
+        let pulls = try XCTUnwrap(snapshots.first).pullRequests
+        XCTAssertEqual(pulls.map(\.number), [1, 2, 3, 4])
+        XCTAssertTrue(pulls.allSatisfy { $0.stack == nil })
+        XCTAssertTrue(pulls.allSatisfy { $0.reviewDecision == .approved })
+    }
+
+    func testRetriesWithoutStackFieldsWhenSchemaRejectsThem() async throws {
+        let message = "Field 'stackEntry' doesn't exist on type 'PullRequest'"
+        let json = stackDashboardJSON(stackEntries: [""])
+        let log = CallLog()
+        let runner = MockRunner { _, arguments in
+            log.record(arguments)
+            if arguments.contains(where: { $0.contains("stackEntry") }) {
+                return ProcessResult(
+                    exitCode: 1,
+                    stdout: Data("{\"errors\":[{\"message\":\"\(message)\"}]}".utf8),
+                    stderr: Data("gh: \(message)".utf8)
+                )
+            }
+            return ProcessResult(exitCode: 0, stdout: Data(json.utf8), stderr: Data())
+        }
+        let client = try GitHubClient(runner: runner, ghURL: URL(fileURLWithPath: "/usr/bin/gh"))
+
+        let snapshot = await client.fetchDashboard(repos: [TrackedRepo(owner: "octocat", name: "one")])
+        let queries = log.dashboardQueries
+        XCTAssertEqual(queries.map { $0.contains("stackEntry") }, [true, false])
+        XCTAssertEqual(queries.last?.contains("stack"), false)
+        // Still the batched shape: no per-repo REST calls, branch counts and review state kept.
+        XCTAssertEqual(log.calls.count, 2)
+        XCTAssertEqual(snapshot.repos.map(\.branchCount), [32])
+        let pulls = try XCTUnwrap(snapshot.repos.first).pullRequests
+        XCTAssertEqual(pulls.map(\.number), [1])
+        XCTAssertEqual(pulls.first?.reviewDecision, .approved)
+        XCTAssertNil(pulls.first?.stack)
+    }
+
+    func testNonStackErrorSkipsRetryAndFallsBackPerRepo() async throws {
+        let log = CallLog()
+        let runner = MockRunner { _, arguments in
+            log.record(arguments)
+            if arguments.contains("graphql") {
+                return ProcessResult(exitCode: 1, stdout: Data(), stderr: Data("HTTP 502: Bad gateway".utf8))
+            }
+            let json = """
+            [{"author":{"login":"octocat"},"isDraft":false,"number":9,"title":"pr","url":"https://github.com/octocat/one/pull/9"}]
+            """
+            return ProcessResult(exitCode: 0, stdout: Data(json.utf8), stderr: Data())
+        }
+        let client = try GitHubClient(runner: runner, ghURL: URL(fileURLWithPath: "/usr/bin/gh"))
+
+        let snapshot = await client.fetchDashboard(repos: [TrackedRepo(owner: "octocat", name: "one")])
+        XCTAssertEqual(log.dashboardQueries.count, 1, "a non-schema failure must not double the batched call")
+        XCTAssertEqual(log.calls.filter { $0.starts(with: ["pr", "list"]) }.count, 1)
+        let pulls = try XCTUnwrap(snapshot.repos.first).pullRequests
+        XCTAssertEqual(pulls.map(\.number), [9])
+        XCTAssertNil(pulls.first?.stack)
+    }
+
+    func testPaginationUsesSameQueryShape() async throws {
+        for includeStack in [true, false] {
+            let entry = includeStack ? stackEntryJSON(position: 1) : ""
+            let firstPage = stackDashboardJSON(stackEntries: [entry], hasNextPage: true)
+            let secondPage = stackDashboardJSON(stackEntries: [entry], firstNumber: 2)
+            let log = CallLog()
+            let runner = MockRunner { _, arguments in
+                log.record(arguments)
+                let paged = arguments.contains { $0.contains("after: \"CUR\"") }
+                return ProcessResult(exitCode: 0, stdout: Data((paged ? secondPage : firstPage).utf8), stderr: Data())
+            }
+            let client = try GitHubClient(runner: runner, ghURL: URL(fileURLWithPath: "/usr/bin/gh"))
+
+            let snapshots = try await client.fetchAllViaGraphQL(
+                repos: [TrackedRepo(owner: "octocat", name: "one")],
+                includeStack: includeStack
+            )
+            XCTAssertEqual(snapshots.first?.pullRequests.map(\.number), [1, 2])
+            let queries = log.dashboardQueries
+            XCTAssertEqual(queries.map { $0.contains("after: \"CUR\"") }, [false, true])
+            XCTAssertEqual(queries.map { $0.contains("stackEntry") }, [includeStack, includeStack])
+        }
     }
 
     func testCountBranchesParsesGraphQLOutput() async throws {

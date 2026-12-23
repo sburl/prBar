@@ -157,6 +157,26 @@ public enum CheckStatus: Equatable, Sendable {
     }
 }
 
+/// Where a PR sits in a GitHub-native stack. `position` is 1-based, 1 = bottom.
+public struct StackInfo: Equatable, Sendable {
+    public let id: String
+    public let number: Int
+    public let position: Int
+    public let size: Int
+
+    public init(id: String, number: Int, position: Int, size: Int) {
+        self.id = id
+        self.number = number
+        self.position = position
+        self.size = size
+    }
+
+    public var isValid: Bool { position >= 1 && position <= size }
+
+    /// Row marker, e.g. `2/4`.
+    public var label: String { "\(position)/\(size)" }
+}
+
 public struct PullRequest: Equatable, Sendable, Identifiable {
     public var id: String { "\(repoID)#\(number)" }
     public let repoID: String
@@ -170,6 +190,8 @@ public struct PullRequest: Equatable, Sendable, Identifiable {
     /// nil when the head commit has no checks, or the fetch path doesn't report them.
     public let checkStatus: CheckStatus?
     public let isInMergeQueue: Bool
+    /// nil for non-stacked PRs, out-of-range positions, and the REST fallback path.
+    public let stack: StackInfo?
 
     public var isDependabot: Bool {
         Dependabot.matches(login: authorLogin)
@@ -185,7 +207,8 @@ public struct PullRequest: Equatable, Sendable, Identifiable {
         createdAt: Date? = nil,
         reviewDecision: ReviewDecision? = nil,
         checkStatus: CheckStatus? = nil,
-        isInMergeQueue: Bool = false
+        isInMergeQueue: Bool = false,
+        stack: StackInfo? = nil
     ) {
         self.repoID = repoID
         self.number = number
@@ -197,6 +220,7 @@ public struct PullRequest: Equatable, Sendable, Identifiable {
         self.reviewDecision = reviewDecision
         self.checkStatus = checkStatus
         self.isInMergeQueue = isInMergeQueue
+        self.stack = stack.flatMap { $0.isValid ? $0 : nil }
     }
 
     /// Fixed-width opened date so submenu rows line up: `08-12`.
@@ -244,9 +268,11 @@ public struct PullRequest: Equatable, Sendable, Identifiable {
     public func menuTitle(
         markDependabot: Bool,
         titleLimit: Int = 72,
-        timeZone: TimeZone = .autoupdatingCurrent
+        timeZone: TimeZone = .autoupdatingCurrent,
+        showStack: Bool = true
     ) -> String {
         var prefix = "#\(number)"
+        if showStack, let stack { prefix += " \(stack.label)" }
         if isDraft { prefix += " [draft]" }
         if markDependabot, isDependabot { prefix += " [deps]" }
         if !statusGlyphs.isEmpty { prefix += " \(statusGlyphs)" }
@@ -257,6 +283,47 @@ public struct PullRequest: Equatable, Sendable, Identifiable {
             clipped = title
         }
         return "\(openedDateLabel(in: timeZone))  \(checkGlyphs)  \(prefix)  \(clipped)"
+    }
+}
+
+/// Orders a repo's PR rows so members of one stack sit together, bottom first.
+public enum StackGrouping {
+    public struct Row: Equatable, Sendable {
+        public let pullRequest: PullRequest
+        /// 0 for non-stacked PRs and the lowest open member of a stack, 1 for the rest.
+        public let indent: Int
+
+        public init(pullRequest: PullRequest, indent: Int) {
+            self.pullRequest = pullRequest
+            self.indent = indent
+        }
+    }
+
+    /// A stack takes the slot of its first member in `pulls`; everything else keeps its order.
+    public static func rows(for pulls: [PullRequest]) -> [Row] {
+        var members: [String: [PullRequest]] = [:]
+        for pr in pulls {
+            if let stack = pr.stack {
+                members[stack.id, default: []].append(pr)
+            }
+        }
+
+        var emitted = Set<String>()
+        var rows: [Row] = []
+        for pr in pulls {
+            guard let stack = pr.stack else {
+                rows.append(Row(pullRequest: pr, indent: 0))
+                continue
+            }
+            guard emitted.insert(stack.id).inserted else { continue }
+            let ordered = (members[stack.id] ?? [pr]).sorted { lhs, rhs in
+                (lhs.stack?.position ?? 0, lhs.number) < (rhs.stack?.position ?? 0, rhs.number)
+            }
+            for (offset, member) in ordered.enumerated() {
+                rows.append(Row(pullRequest: member, indent: offset == 0 ? 0 : 1))
+            }
+        }
+        return rows
     }
 }
 
