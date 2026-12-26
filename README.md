@@ -51,6 +51,12 @@ PRBar checks the GitHub `origin` of folders directly under `~/developer` and `~/
 ~/Applications/PRBar.app/Contents/MacOS/prbar-cli --json
 ```
 
+### Map a workspace to GitHub
+
+Run `swift run prbar-cli --workspace ~/developer` from a checkout, or use the installed CLI with the same arguments. Add `--json` for scripts.
+
+This lists each visible checkout directly under the directory, its GitHub `origin`, whether it is primary or linked, and the current branch. Detached checkouts have no branch. Missing or unsupported origins appear as `—`. JSON omits unavailable fields. The command uses local Git metadata only. It does not fetch, require `gh`, or change your PRBar configuration.
+
 ## Notes
 
 Menu-bar apps do not inherit your shell `PATH`. PRBar looks for `gh` in `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, then `PATH`.
