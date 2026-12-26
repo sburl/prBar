@@ -10,18 +10,18 @@ final class PRStore {
     private(set) var lastError: String?
 
     let settings: SettingsStore
-    private var client: GitHubClient?
+    private let fetchDashboard: @MainActor ([TrackedRepo]) async throws -> DashboardSnapshot
     private var timer: Timer?
-    private var lastFetchedIDs: [String] = []
 
-    init(settings: SettingsStore) {
-        self.settings = settings
-        snapshot = DashboardSnapshot(repos: settings.repos.map { RepoSnapshot(repo: $0) })
-        do {
-            client = try GitHubClient()
-        } catch {
-            lastError = error.localizedDescription
+    init(
+        settings: SettingsStore,
+        fetchDashboard: @escaping @MainActor ([TrackedRepo]) async throws -> DashboardSnapshot = { repos in
+            try await GitHubClient().fetchDashboard(repos: repos, worktreeCounter: WorktreeCounter())
         }
+    ) {
+        self.settings = settings
+        self.fetchDashboard = fetchDashboard
+        snapshot = DashboardSnapshot(repos: settings.repos.map { RepoSnapshot(repo: $0) })
     }
 
     func start() {
@@ -46,37 +46,27 @@ final class PRStore {
     }
 
     func refresh() async {
-        if client == nil {
-            do {
-                client = try GitHubClient()
-                lastError = nil
-            } catch {
-                lastError = error.localizedDescription
-                return
-            }
-        }
-
-        guard let client, !isRefreshing else { return }
+        guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
 
-        let ids = settings.repos.map(\.id)
-        if settings.repos.isEmpty {
-            lastFetchedIDs = []
-            snapshot = DashboardSnapshot(repos: [], fetchedAt: Date())
-            lastError = nil
+        // Edits during a fetch collapse into one request for the latest repo set.
+        // Reordering or renaming a repo only changes how we present the data.
+        while !settings.repos.isEmpty {
+            let requested = settings.repos
+            do {
+                let next = try await fetchDashboard(requested)
+                guard matchesSettings(requested) else { continue }
+                snapshot = applyingSettings(to: next)
+                lastError = snapshot.repos.compactMap(\.error).first
+            } catch {
+                guard matchesSettings(requested) else { continue }
+                lastError = error.localizedDescription
+            }
             return
         }
-
-        let next = await client.fetchDashboard(
-            repos: settings.repos,
-            worktreeCounter: WorktreeCounter()
-        )
-        lastFetchedIDs = ids
-        snapshot = next
-        lastError = next.hasErrors
-            ? next.repos.compactMap(\.error).first
-            : nil
+        snapshot = .empty
+        lastError = nil
     }
 
     private func observeSettings() {
@@ -85,29 +75,33 @@ final class PRStore {
             _ = settings.refreshInterval
         } onChange: { [weak self] in
             Task { @MainActor in
-                self?.restartTimer()
-                self?.syncReposWithoutFetch()
-                if self?.needsRefetch == true {
-                    await self?.refresh()
+                guard let self else { return }
+                // Observation is one-shot. Re-arm before suspending for GitHub.
+                self.observeSettings()
+                self.restartTimer()
+                let needsFetch = !self.matchesSettings(self.snapshot.repos.map(\.repo))
+                self.snapshot = self.applyingSettings(to: self.snapshot)
+                if needsFetch {
+                    await self.refresh()
                 }
-                self?.observeSettings()
             }
         }
     }
 
-    private var needsRefetch: Bool {
-        settings.repos.map(\.id) != lastFetchedIDs
+    private func matchesSettings(_ repos: [TrackedRepo]) -> Bool {
+        func pathsByID(_ repos: [TrackedRepo]) -> [String: String?] {
+            Dictionary(repos.map { ($0.id, $0.localPath) }, uniquingKeysWith: { first, _ in first })
+        }
+        return pathsByID(repos) == pathsByID(settings.repos)
     }
 
-    private func syncReposWithoutFetch() {
-        let byID = Dictionary(uniqueKeysWithValues: snapshot.repos.map { ($0.repo.id, $0) })
-        snapshot.repos = settings.repos.map { repo in
+    private func applyingSettings(to source: DashboardSnapshot) -> DashboardSnapshot {
+        let byID = Dictionary(source.repos.map { ($0.repo.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let repos = settings.repos.map { repo in
             var existing = byID[repo.id] ?? RepoSnapshot(repo: repo)
             existing.repo = repo
             return existing
         }
-        if snapshot.fetchedAt == nil, !settings.repos.isEmpty {
-            snapshot.fetchedAt = Date()
-        }
+        return DashboardSnapshot(repos: repos, fetchedAt: source.fetchedAt)
     }
 }
