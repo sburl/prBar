@@ -118,10 +118,11 @@ public struct GitHubClient: Sendable {
         counter: WorktreeCounter?
     ) async -> [String: Int] {
         guard let counter else { return [:] }
+        let clones = await counter.localCloneURLs(for: repos)
         return await withTaskGroup(of: (String, Int?).self) { group in
-            for repo in repos {
+            for (id, clone) in clones {
                 group.addTask {
-                    (repo.id, await counter.countLinkedWorktrees(for: repo))
+                    (id, await counter.countLinkedWorktrees(in: clone))
                 }
             }
             var counts: [String: Int] = [:]

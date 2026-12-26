@@ -33,7 +33,7 @@ See [`config.example.json`](config.example.json) for the file format (`~/.config
 - Drag to reorder; add and remove from **Repos…** (⌘,)
 - Menu header totals open PRs, branches, and worktrees across all repos; each repo row shows its own counts, e.g. `Acorn-Compute  28 PRs | 151 branches | 64 worktrees`
 - Repos with zero open PRs sink to the bottom of the menu (and are hidden from the bar)
-- Branch counts come from GitHub; worktree counts come from a local clone, auto-detected at `~/developer/<name>` or `~/Developer/<name>`, or set per repo with `localPath` in the config file
+- Branch counts come from GitHub; worktree counts come from a local clone, matched by GitHub `origin` in the folders directly under `~/developer` or `~/Developer`. The folder can have a different name. Set `localPath` in the config file to select a specific checkout or use a custom remote
 - PR rows mark review status: `✓` approved, `±` changes requested (hover for details)
 - Dependabot PRs always show in each repo list, grouped under a **Dependabot** header at the bottom
 - **Count Dependabot PRs** only changes the numbers in the menu bar, not the list
