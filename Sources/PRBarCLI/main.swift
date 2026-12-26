@@ -15,6 +15,10 @@ enum PRBarCLI {
 
                 Usage:
                   prbar-cli [--include-dependabot] [--json]
+                  prbar-cli --workspace DIRECTORY [--json]
+
+                --workspace lists local checkouts, GitHub origins and branches offline.
+                It does not read or change your tracked repositories.
 
                 Reads GitHub via the local `gh` CLI (must be logged in).
                 Repos come from ~/.config/prbar/config.json (Repos… in the app).
@@ -25,6 +29,28 @@ enum PRBarCLI {
         }
 
         do {
+            if CommandLine.arguments.contains("--workspace") {
+                var args = Array(CommandLine.arguments.dropFirst())
+                args.removeAll { $0 == "--json" }
+                guard args.count == 2, args[0] == "--workspace", !args[1].hasPrefix("--") else {
+                    throw PRBarConfigError.unreadable("Usage: prbar-cli --workspace DIRECTORY [--json]")
+                }
+                let root = URL(fileURLWithPath: (args[1] as NSString).expandingTildeInPath)
+                let rows = try await WorktreeCounter().workspace(at: root)
+                if asJSON {
+                    let encoder = JSONEncoder()
+                    encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+                    print(String(decoding: try encoder.encode(rows), as: UTF8.self))
+                } else {
+                    print("Folder\tGitHub origin\tCheckout\tBranch")
+                    for row in rows {
+                        let role = row.isLinked ? "linked" : "primary"
+                        print([row.folder, row.repository ?? "—", role, row.branch ?? "(detached)"].joined(separator: "\t"))
+                    }
+                }
+                return
+            }
+
             let configuration = try PRBarConfigFile.load()
             if configuration.repos.isEmpty {
                 FileHandle.standardError.write(
