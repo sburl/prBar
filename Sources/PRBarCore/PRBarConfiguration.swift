@@ -57,6 +57,10 @@ public struct PRBarConfiguration: Equatable, Sendable, Codable {
         includeDependabotInCounts = try container.decodeIfPresent(Bool.self, forKey: .includeDependabotInCounts) ?? false
         refreshInterval = try container.decodeIfPresent(TimeInterval.self, forKey: .refreshInterval) ?? 120
         repos = try container.decodeIfPresent([TrackedRepo].self, forKey: .repos) ?? []
+        var ids = Set<String>()
+        for repo in repos where !ids.insert(repo.id).inserted {
+            throw PRBarConfigError.duplicateRepo(repo.fullName)
+        }
     }
 
     private enum CodingKeys: String, CodingKey {

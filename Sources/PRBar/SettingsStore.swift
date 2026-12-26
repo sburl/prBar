@@ -17,16 +17,25 @@ final class SettingsStore {
         didSet { persist() }
     }
 
+    let loadError: String?
+    private(set) var saveError: String?
     private let fileURL: URL
 
     init(fileURL: URL = PRBarConfigFile.defaultURL()) {
         self.fileURL = fileURL
-        let loaded = (try? PRBarConfigFile.load(from: fileURL)) ?? .empty
+        let loaded: PRBarConfiguration
+        do {
+            loaded = try PRBarConfigFile.load(from: fileURL)
+            loadError = nil
+        } catch {
+            loaded = .empty
+            loadError = error.localizedDescription
+        }
         includeDependabot = loaded.includeDependabotInCounts
-        refreshInterval = loaded.refreshInterval > 0 ? loaded.refreshInterval : 120
+        refreshInterval = loaded.refreshInterval >= 0 ? loaded.refreshInterval : PRBarConfiguration.empty.refreshInterval
         repos = loaded.repos
 
-        if !FileManager.default.fileExists(atPath: fileURL.path) {
+        if loadError == nil, !FileManager.default.fileExists(atPath: fileURL.path) {
             let legacy = UserDefaults.standard.object(forKey: "includeDependabot") as? Bool
             if let legacy {
                 includeDependabot = legacy
@@ -75,7 +84,14 @@ final class SettingsStore {
         )
     }
 
-    private func persist() {
-        try? PRBarConfigFile.save(currentConfiguration, to: fileURL)
+    func persist() {
+        // Even menu actions must not replace a file we couldn't load.
+        guard loadError == nil else { return }
+        do {
+            try PRBarConfigFile.save(currentConfiguration, to: fileURL)
+            saveError = nil
+        } catch {
+            saveError = error.localizedDescription
+        }
     }
 }
