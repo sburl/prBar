@@ -8,6 +8,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let settings: SettingsStore
     private let statusItem: NSStatusItem
     private var menu: NSMenu
+    private let workspace = WorkspaceWindowController()
     private let onEditRepos: () -> Void
 
     init(store: PRStore, settings: SettingsStore, onEditRepos: @escaping () -> Void) {
@@ -74,6 +75,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         button.appearsDisabled = store.lastError != nil && store.snapshot.fetchedAt == nil
     }
 
+    @objc private func showWorkspace() { workspace.show() }
+
     private func rebuildMenu() {
         menu.removeAllItems()
         let include = settings.includeDependabot
@@ -135,6 +138,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             note.isEnabled = false
             menu.addItem(note)
         }
+
+        let workspaceItem = NSMenuItem(
+            title: "Workspace…", action: #selector(showWorkspace), keyEquivalent: "w"
+        )
+        workspaceItem.keyEquivalentModifierMask = [.command, .shift]
+        workspaceItem.target = self
+        menu.addItem(workspaceItem)
 
         let reposItem = NSMenuItem(
             title: "Repos…",
