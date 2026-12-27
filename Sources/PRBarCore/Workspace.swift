@@ -12,30 +12,37 @@ extension WorktreeCounter {
     /// Only consult local Git metadata. A sibling worktree can belong to a main
     /// checkout outside this directory, so don't infer its role from its name.
     public func workspace(at root: URL) async throws -> [WorkspaceCheckout] {
+        var checkouts: [WorkspaceCheckout] = []
+        for folder in try checkoutFolders(at: root) {
+            checkouts.append(try await checkout(at: folder))
+        }
+        return checkouts
+    }
+
+    func checkoutFolders(at root: URL) throws -> [URL] {
         let folders = try FileManager.default.contentsOfDirectory(
             at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
         )
-        var checkouts: [WorkspaceCheckout] = []
-        for folder in folders.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-            guard FileManager.default.fileExists(atPath: folder.appendingPathComponent(".git").path) else {
-                continue
-            }
-            let result = try await runner.run(
-                executable: gitURL,
-                arguments: ["-C", folder.path, "worktree", "list", "--porcelain", "-z"],
-                environment: ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory()]
-            )
-            guard result.exitCode == 0,
-                  let info = Self.checkoutInfo(in: result.stdout, for: folder) else {
-                throw PRBarConfigError.unreadable("Could not read Git worktree metadata for \(folder.path).")
-            }
-            let repo = await githubRepo(at: folder)
-            checkouts.append(WorkspaceCheckout(
-                folder: folder.lastPathComponent, repository: repo?.fullName,
-                branch: info.branch, isLinked: info.isLinked
-            ))
+        return folders.filter {
+            FileManager.default.fileExists(atPath: $0.appendingPathComponent(".git").path)
+        }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    func checkout(at folder: URL) async throws -> WorkspaceCheckout {
+        let result = try await runner.run(
+            executable: gitURL,
+            arguments: ["-C", folder.path, "worktree", "list", "--porcelain", "-z"],
+            environment: ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory()]
+        )
+        guard result.exitCode == 0,
+              let info = Self.checkoutInfo(in: result.stdout, for: folder) else {
+            throw PRBarConfigError.unreadable("Could not read Git worktree metadata for \(folder.path).")
         }
-        return checkouts
+        let repo = await githubRepo(at: folder)
+        return WorkspaceCheckout(
+            folder: folder.lastPathComponent, repository: repo?.fullName,
+            branch: info.branch, isLinked: info.isLinked
+        )
     }
 
     static func checkoutInfo(in data: Data, for folder: URL) -> (branch: String?, isLinked: Bool)? {
