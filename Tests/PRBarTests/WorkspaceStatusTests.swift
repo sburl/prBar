@@ -27,7 +27,8 @@ final class WorkspaceStatusTests: XCTestCase {
         try write("x", to: "ignored.txt", in: repo)
         let status = try await WorktreeCounter().status(at: repo)
         XCTAssertEqual(status, WorkspaceStatus(
-            changedFiles: 3, ahead: nil, behind: nil, upstream: nil, lastCommit: commitDate
+            changedFiles: 3, ahead: nil, behind: nil, upstream: nil, lastCommit: commitDate,
+            headOID: status.headOID
         ))
     }
 
@@ -42,7 +43,8 @@ final class WorkspaceStatusTests: XCTestCase {
 
         var status = try await counter.status(at: repo)
         XCTAssertEqual(status, WorkspaceStatus(
-            changedFiles: 0, ahead: 0, behind: 0, upstream: "base", lastCommit: commitDate
+            changedFiles: 0, ahead: 0, behind: 0, upstream: "base", lastCommit: commitDate,
+            headOID: status.headOID
         ))
 
         try await git(repo, "checkout", "-q", "base")
@@ -53,19 +55,22 @@ final class WorkspaceStatusTests: XCTestCase {
         try write("x", to: "untracked.txt", in: repo)
         status = try await counter.status(at: repo)
         XCTAssertEqual(status, WorkspaceStatus(
-            changedFiles: 1, ahead: 2, behind: 1, upstream: "base", lastCommit: commitDate
+            changedFiles: 1, ahead: 2, behind: 1, upstream: "base", lastCommit: commitDate,
+            headOID: status.headOID
         ))
 
         try await git(repo, "update-ref", "-d", "refs/heads/base")
         status = try await counter.status(at: repo)
         XCTAssertEqual(status, WorkspaceStatus(
-            changedFiles: 1, ahead: nil, behind: nil, upstream: "base", lastCommit: commitDate
+            changedFiles: 1, ahead: nil, behind: nil, upstream: "base", lastCommit: commitDate,
+            headOID: status.headOID
         ))
 
         try await git(repo, "checkout", "-q", "--detach")
         status = try await counter.status(at: repo)
         XCTAssertEqual(status, WorkspaceStatus(
-            changedFiles: 1, ahead: nil, behind: nil, upstream: nil, lastCommit: commitDate
+            changedFiles: 1, ahead: nil, behind: nil, upstream: nil, lastCommit: commitDate,
+            headOID: status.headOID
         ))
     }
 
@@ -79,6 +84,7 @@ final class WorkspaceStatusTests: XCTestCase {
             .status(at: URL(fileURLWithPath: "/work/repo"))
         XCTAssertEqual(status.changedFiles, 1)
         XCTAssertEqual(status.lastCommit, commitDate)
+        XCTAssertEqual(status.headOID, "abc123")
         let calls = await runner.calls
         XCTAssertEqual(calls.count, 2)
         for call in calls {
@@ -100,7 +106,7 @@ final class WorkspaceStatusTests: XCTestCase {
                 XCTFail("Expected an error")
             } catch {
                 XCTAssertEqual(
-                    error as? PRBarConfigError, .unreadable("Could not read Git status for /work/repo.")
+                    error as? PRBarConfigError, .unreadable(result.exitCode == 128 ? "fatal" : "Could not read Git status for /work/repo.")
                 )
             }
         }
