@@ -39,6 +39,10 @@ See [`config.example.json`](config.example.json) for the file format (`~/.config
 - **Count Dependabot PRs** only changes the numbers in the menu bar, not the list
 - Refresh defaults to every two minutes (one batched GraphQL call for all repos, with a per-repo `gh pr list` fallback). **Refresh Every** in the menu can go to 1 / 2 / 5 / 15 / 30 minutes or manual-only; ⌘R always fetches now
 
+### How local clones are matched
+
+PRBar checks the GitHub `origin` of folders directly under `~/developer` and `~/Developer`. A folder can have a different name from the GitHub repository. A same-named folder belonging to another owner is skipped. Standard GitHub HTTPS and SSH remotes are supported. To use a custom remote or choose a particular clone, set `localPath` in the config file.
+
 ## CLI
 
 ```bash
