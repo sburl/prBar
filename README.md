@@ -45,7 +45,7 @@ PRBar checks the GitHub `origin` of folders directly under `~/developer` and `~/
 
 ## Workspace dashboard
 
-Open **Workspace…** from the menu bar. The window scans the visible Git checkouts directly inside `~/developer`. Click the folder at the top to choose another directory. PRBar remembers the directory separately from your tracked repositories. Click a row’s folder or chain icon to open that checkout in Finder, or click its repository name to open GitHub.
+Open **Workspace…** from the menu bar. The window scans the visible Git checkouts directly inside `~/developer`. Click the folder at the top to choose another directory. PRBar remembers the directory separately from your tracked repositories. The open window checks for new or removed checkouts every 15 seconds. Click the folder or chain icon to open a checkout in Finder, Terminal or T3 Code (requires the running desktop app and its installed `t3` CLI), or to copy its path. Click a repository name to open GitHub.
 
 - Search by folder, repository or branch. Filter for changed files, commits ahead or behind, branches without an upstream, and linked worktrees.
 - **Local upstream** compares HEAD with the configured tracking ref on disk. ↑ counts commits ahead and ↓ counts commits behind. Refresh rescans without fetching, so these numbers may differ from GitHub. A missing upstream gives no comparison.

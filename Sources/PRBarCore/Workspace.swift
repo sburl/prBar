@@ -19,7 +19,7 @@ extension WorktreeCounter {
         return checkouts
     }
 
-    func checkoutFolders(at root: URL) throws -> [URL] {
+    public func checkoutFolders(at root: URL) throws -> [URL] {
         let folders = try FileManager.default.contentsOfDirectory(
             at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
         )
