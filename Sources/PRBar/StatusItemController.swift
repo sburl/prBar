@@ -37,6 +37,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             _ = settings.includeDependabot
             _ = settings.repos
             _ = settings.refreshInterval
+            _ = settings.menuWarning
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.render()
@@ -86,6 +87,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         )
         header.isEnabled = false
         menu.addItem(header)
+
+        if let warning = settings.menuWarning {
+            let item = NSMenuItem(title: warning, action: #selector(editRepos(_:)), keyEquivalent: "")
+            item.target = self
+            item.toolTip = settings.loadError ?? settings.saveError
+            menu.addItem(item)
+        }
 
         if let fetchedAt = snapshot.fetchedAt, !snapshot.repos.isEmpty {
             let updated = NSMenuItem(

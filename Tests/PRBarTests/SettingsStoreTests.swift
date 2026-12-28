@@ -31,6 +31,40 @@ final class SettingsStoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: url), original)
     }
 
+    func testUnavailableLinkedConfigurationIsNotReplacedWithDefaults() throws {
+        let url = try temporaryConfigURL()
+        let target = url.deletingLastPathComponent().appendingPathComponent("unmounted.json")
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
+        let settings = SettingsStore(fileURL: url)
+        XCTAssertNotNil(settings.loadError)
+        settings.refreshInterval = 60
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: url.path), target.path)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+    }
+
+    func testSavingThroughLinkUpdatesItsTarget() throws {
+        let url = try temporaryConfigURL()
+        let target = url.deletingLastPathComponent().appendingPathComponent("dotfiles.json")
+        try PRBarConfigFile.save(.empty, to: target)
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
+        let settings = SettingsStore(fileURL: url)
+        settings.refreshInterval = 60
+        XCTAssertNil(settings.saveError)
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: url.path), target.path)
+        XCTAssertEqual(try PRBarConfigFile.load(from: target).refreshInterval, 60)
+    }
+
+    func testInaccessibleConfigurationIsReportedAsLoadError() throws {
+        let url = try temporaryConfigURL()
+        let directory = url.deletingLastPathComponent()
+        try PRBarConfigFile.save(.empty, to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: directory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path) }
+        let settings = SettingsStore(fileURL: url)
+        XCTAssertNotNil(settings.loadError)
+        XCTAssertNotNil(settings.menuWarning)
+    }
+
     func testConfigRejectsDuplicateRepositoriesIgnoringCase() throws {
         let url = try temporaryConfigURL()
         let original = Data("""
@@ -51,9 +85,11 @@ final class SettingsStoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
         settings.refreshInterval = 60
         XCTAssertNotNil(settings.saveError)
+        XCTAssertNotNil(settings.menuWarning)
         try FileManager.default.removeItem(at: url)
         settings.persist()
         XCTAssertNil(settings.saveError)
+        XCTAssertNil(settings.menuWarning)
         XCTAssertEqual(try PRBarConfigFile.load(from: url).refreshInterval, 60)
     }
 }

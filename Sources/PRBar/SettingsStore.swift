@@ -21,6 +21,13 @@ final class SettingsStore {
     private(set) var saveError: String?
     private let fileURL: URL
 
+    /// Shown in the menu, where edits can fail while the Repos window is closed.
+    var menuWarning: String? {
+        if loadError != nil { return "Couldn’t load settings. Changes won’t be saved…" }
+        if saveError != nil { return "Settings changes not saved…" }
+        return nil
+    }
+
     init(fileURL: URL = PRBarConfigFile.defaultURL()) {
         self.fileURL = fileURL
         let loaded: PRBarConfiguration
