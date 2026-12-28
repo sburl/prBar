@@ -2,6 +2,25 @@ import XCTest
 @testable import PRBarCore
 
 final class WorkspaceTests: XCTestCase {
+    func testSeparateGitDirectoryAndBrokenSibling() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("bad"), withIntermediateDirectories: true)
+        try Data("gitdir: ../missing\n".utf8).write(to: root.appendingPathComponent("bad/.git"))
+        let result = try await FoundationProcessRunner().run(
+            executable: URL(fileURLWithPath: "/usr/bin/git"),
+            arguments: ["init", "-b", "topic", "--separate-git-dir", root.appendingPathComponent("metadata").path,
+                        root.appendingPathComponent("good").path],
+            environment: ["PATH": "/usr/bin:/bin", "HOME": root.path]
+        )
+        XCTAssertEqual(result.exitCode, 0)
+        let rows = try await WorktreeCounter().workspace(at: root)
+        XCTAssertEqual(rows.map(\.folder), ["bad", "good"])
+        XCTAssertNotNil(rows.first?.error)
+        XCTAssertEqual(rows.last?.branch, "topic")
+        XCTAssertEqual(rows.last?.isLinked, false)
+    }
+
     func testWorktreeWithSpacesAndDetachedHEAD() throws {
         let data = Data("worktree /tmp/main clone\0HEAD abc\0branch refs/heads/fix/one\0\0worktree /tmp/second\0HEAD abc\0detached\0\0".utf8)
         let first = try XCTUnwrap(WorktreeCounter.checkoutInfo(in: data, for: URL(fileURLWithPath: "/tmp/main clone")))
