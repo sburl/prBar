@@ -12,13 +12,19 @@ public struct WorkspaceStatus: Sendable, Equatable {
     public let upstream: String?
     /// Committer date of HEAD, or nil before the first commit.
     public let lastCommit: Date?
+    /// Full object ID of HEAD, or nil before the first commit.
+    public let headOID: String?
 
-    public init(changedFiles: Int, ahead: Int?, behind: Int?, upstream: String?, lastCommit: Date?) {
+    public init(
+        changedFiles: Int, ahead: Int?, behind: Int?, upstream: String?, lastCommit: Date?,
+        headOID: String? = nil
+    ) {
         self.changedFiles = changedFiles
         self.ahead = ahead
         self.behind = behind
         self.upstream = upstream
         self.lastCommit = lastCommit
+        self.headOID = headOID
     }
 }
 
@@ -44,7 +50,7 @@ extension WorktreeCounter {
         }
         return WorkspaceStatus(
             changedFiles: parsed.changedFiles, ahead: parsed.ahead, behind: parsed.behind,
-            upstream: parsed.upstream, lastCommit: lastCommit
+            upstream: parsed.upstream, lastCommit: lastCommit, headOID: parsed.head
         )
     }
 
@@ -54,9 +60,13 @@ extension WorktreeCounter {
         let result = try await runner.run(
             executable: gitURL,
             arguments: ["-C", folder.path, "--no-optional-locks", "-c", "core.fsmonitor=false"] + arguments,
-            environment: ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory()]
+            environment: ["PATH": GitHubClient.defaultEnvironment()["PATH"] ?? "/usr/bin:/bin",
+                          "HOME": NSHomeDirectory(), "GIT_NO_LAZY_FETCH": "1"]
         )
-        guard result.exitCode == 0 else { throw Self.unreadableStatus(folder) }
+        guard result.exitCode == 0 else {
+            if result.stderrString.isEmpty { throw Self.unreadableStatus(folder) }
+            throw PRBarConfigError.unreadable(result.stderrString)
+        }
         return result.stdout
     }
 

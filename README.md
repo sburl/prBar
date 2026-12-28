@@ -50,7 +50,7 @@ Open **Workspace…** from the menu bar. The window scans the visible Git checko
 - Search by folder, repository or branch. Filter for changed files, commits ahead or behind, branches without an upstream, and linked worktrees.
 - **Local upstream** compares HEAD with the configured tracking ref on disk. ↑ counts commits ahead and ↓ counts commits behind. Refresh rescans without fetching, so these numbers may differ from GitHub. A missing upstream gives no comparison.
 - **Quiet** highlights linked worktrees whose HEAD commit is at least 30 days old. Check for local changes before deciding whether a worktree is still needed.
-- Turn on **GitHub PRs** to send repository and branch names for this directory to GitHub through `gh`. Click a PR number to open it. Matches require the same head repository and exact branch name. Unavailable results are distinct from confirmed empty results. The option resets when you close the window or change folders.
+- Turn on **Live GitHub** to check PRs and compare HEAD with the live origin upstream, or the default branch when there’s no origin upstream. Hover over a count to see its base. This uses the GitHub CLI on refresh and every five minutes while the window is open. It sends repository and branch names and may compare previously fetched origin commit IDs via GitHub. It does not run git fetch. Missing branches and incomplete history can make comparisons unavailable. Click a PR number to open it. Matches use the origin tracking branch name if available, otherwise the checkout branch, and require the same head repository. Unavailable results are distinct from confirmed empty results. The option resets when you close the window or change folders.
 
 ## CLI
 
@@ -64,7 +64,7 @@ Open **Workspace…** from the menu bar. The window scans the visible Git checko
 
 Run `swift run prbar-cli --workspace ~/developer` from a checkout, or use the installed CLI with the same arguments. Add `--json` for scripts.
 
-This lists each visible checkout directly under the directory, its GitHub `origin`, whether it is primary or linked, and the current branch. Detached checkouts have no branch. Missing or unsupported origins appear as `—`. JSON omits unavailable fields. The command uses local Git metadata only. It does not fetch, require `gh`, or change your PRBar configuration.
+This lists each visible checkout directly under the directory, its GitHub `origin`, whether it is primary or linked, and the current branch. Detached checkouts have no branch. Missing or unsupported origins appear as `—`. JSON omits unavailable fields. Unreadable checkouts include an error field in JSON and are reported on stderr in text mode. The CLI returns 1 after printing partial results. The command uses local Git metadata only. It does not fetch, require `gh`, or change your PRBar configuration.
 
 ## Notes
 
