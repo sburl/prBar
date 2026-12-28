@@ -8,6 +8,9 @@ public struct WorkspaceRow: Identifiable, Sendable {
 
     public var key: WorkspaceBranch? {
         guard let repo = checkout?.repository, let branch = checkout?.branch else { return nil }
+        if let upstream = status?.upstream, upstream.hasPrefix("origin/") {
+            return WorkspaceBranch(repository: repo, branch: String(upstream.dropFirst("origin/".count)))
+        }
         return WorkspaceBranch(repository: repo, branch: branch)
     }
 

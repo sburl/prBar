@@ -6,6 +6,13 @@ public struct WorkspaceCheckout: Encodable, Sendable {
     public let repository: String?
     public let branch: String?
     public let isLinked: Bool
+    public private(set) var error: String? = nil
+
+    static func unreadable(_ folder: URL, _ error: Error) -> Self {
+        var row = Self(folder: folder.lastPathComponent, repository: nil, branch: nil, isLinked: false)
+        row.error = error.localizedDescription
+        return row
+    }
 }
 
 extension WorktreeCounter {
@@ -14,12 +21,17 @@ extension WorktreeCounter {
     public func workspace(at root: URL) async throws -> [WorkspaceCheckout] {
         var checkouts: [WorkspaceCheckout] = []
         for folder in try checkoutFolders(at: root) {
-            checkouts.append(try await checkout(at: folder))
+            try Task.checkCancellation()
+            do { checkouts.append(try await checkout(at: folder)) }
+            catch {
+                try Task.checkCancellation()
+                checkouts.append(.unreadable(folder, error))
+            }
         }
         return checkouts
     }
 
-    func checkoutFolders(at root: URL) throws -> [URL] {
+    public func checkoutFolders(at root: URL) throws -> [URL] {
         let folders = try FileManager.default.contentsOfDirectory(
             at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
         )
@@ -34,9 +46,30 @@ extension WorktreeCounter {
             arguments: ["-C", folder.path, "worktree", "list", "--porcelain", "-z"],
             environment: ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory()]
         )
-        guard result.exitCode == 0,
-              let info = Self.checkoutInfo(in: result.stdout, for: folder) else {
-            throw PRBarConfigError.unreadable("Could not read Git worktree metadata for \(folder.path).")
+        let info: (branch: String?, isLinked: Bool)
+        if result.exitCode == 0, let parsed = Self.checkoutInfo(in: result.stdout, for: folder) {
+            info = parsed
+        } else {
+            // Git can list the metadata directory for submodules and separate git dirs.
+            let location = try await runner.run(
+                executable: gitURL,
+                arguments: ["-C", folder.path, "rev-parse", "--is-inside-work-tree",
+                            "--path-format=absolute", "--git-dir", "--git-common-dir"],
+                environment: ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory()]
+            )
+            let lines = String(decoding: location.stdout, as: UTF8.self).split(separator: "\n")
+            guard location.exitCode == 0, lines.count == 3, lines[0] == "true" else {
+                throw PRBarConfigError.unreadable("Could not read Git worktree metadata for \(folder.path).")
+            }
+            let ref = try await runner.run(
+                executable: gitURL, arguments: ["-C", folder.path, "symbolic-ref", "--quiet", "HEAD"],
+                environment: ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory()]
+            )
+            guard ref.exitCode == 0 || ref.exitCode == 1 else {
+                throw PRBarConfigError.unreadable("Could not read HEAD for \(folder.path).")
+            }
+            let name = String(decoding: ref.stdout, as: UTF8.self).trimmingCharacters(in: .newlines)
+            info = (ref.exitCode == 0 ? String(name.dropFirst("refs/heads/".count)) : nil, lines[1] != lines[2])
         }
         let repo = await githubRepo(at: folder)
         return WorkspaceCheckout(

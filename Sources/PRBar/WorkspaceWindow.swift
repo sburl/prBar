@@ -104,6 +104,7 @@ struct WorkspaceView: View {
         }
         .frame(minWidth: 900, minHeight: 420)
         .task(id: request) { await refresh() }
+        .task(id: path) { await watchFolders(URL(fileURLWithPath: path)) }
     }
 
     private var results: some View {
@@ -111,10 +112,7 @@ struct WorkspaceView: View {
         return Table(visible) {
             TableColumn("Checkout") { row in
                 HStack(spacing: 8) {
-                    Button { NSWorkspace.shared.open(row.id) } label: {
-                        Image(systemName: row.checkout?.isLinked == true ? "link" : "folder")
-                            .foregroundStyle(Color.accentColor).frame(width: 18)
-                    }.buttonStyle(.plain).help("Open \(row.id.path) in Finder")
+                    CheckoutActions(folder: row.id, linked: row.checkout?.isLinked == true)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(row.id.lastPathComponent).fontWeight(.medium)
                         if let repo = row.checkout?.repository, let url = URL(string: "https://github.com/\(repo)") {
@@ -206,6 +204,20 @@ struct WorkspaceView: View {
         scope = .all
         includePRs = false
         request = UUID()
+    }
+
+    // A shallow directory check catches both new folders and clones created
+    // inside existing folders. Skip Git and network work while the set is stable.
+    private func watchFolders(_ root: URL) async {
+        while !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            guard !loading else { continue }
+            let folders = await Task.detached { try? WorktreeCounter().checkoutFolders(at: root) }.value
+            guard !Task.isCancelled else { return }
+            if let folders, Set(folders.map(\.path)) != Set(rows.map(\.id.path)) {
+                request = UUID()
+            }
+        }
     }
 
     private func refresh() async {

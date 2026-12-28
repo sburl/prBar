@@ -44,10 +44,15 @@ enum PRBarCLI {
                 } else {
                     print("Folder\tGitHub origin\tCheckout\tBranch")
                     for row in rows {
+                        if let error = row.error {
+                            FileHandle.standardError.write(Data("\(row.folder): \(error)\n".utf8))
+                            continue
+                        }
                         let role = row.isLinked ? "linked" : "primary"
                         print([row.folder, row.repository ?? "—", role, row.branch ?? "(detached)"].joined(separator: "\t"))
                     }
                 }
+                if rows.contains(where: { $0.error != nil }) { exit(1) }
                 return
             }
 
