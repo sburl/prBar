@@ -79,7 +79,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         button.appearsDisabled = store.lastError != nil && store.snapshot.fetchedAt == nil
     }
 
-    @objc private func showWorkspace() { workspace.show() }
+    @objc func showWorkspace() { workspace.show() }
 
     private func rebuildMenu() {
         menu.removeAllItems()

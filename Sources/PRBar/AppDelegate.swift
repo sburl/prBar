@@ -22,6 +22,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.start()
         if settings.repos.isEmpty {
             reposWindow.show()
+        } else if NSAppleEventManager.shared().currentAppleEvent?
+            .paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue != keyAELaunchedAsLogInItem {
+            statusItemController?.showWorkspace()
         }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        statusItemController?.showWorkspace()
+        return false
     }
 }
