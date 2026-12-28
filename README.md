@@ -43,6 +43,15 @@ See [`config.example.json`](config.example.json) for the file format (`~/.config
 
 PRBar checks the GitHub `origin` of folders directly under `~/developer` and `~/Developer`. A folder can have a different name from the GitHub repository. A same-named folder belonging to another owner is skipped. Standard GitHub HTTPS and SSH remotes are supported. To use a custom remote or choose a particular clone, set `localPath` in the config file.
 
+## Workspace dashboard
+
+Open **Workspace…** from the menu bar. The window scans the visible Git checkouts directly inside `~/developer`. Click the folder at the top to choose another directory. PRBar remembers the directory separately from your tracked repositories. Click a row’s folder or chain icon to open that checkout in Finder, or click its repository name to open GitHub.
+
+- Search by folder, repository or branch. Filter for changed files, commits ahead or behind, branches without an upstream, and linked worktrees.
+- **Local upstream** compares HEAD with the configured tracking ref on disk. ↑ counts commits ahead and ↓ counts commits behind. Refresh rescans without fetching, so these numbers may differ from GitHub. A missing upstream gives no comparison.
+- **Quiet** highlights linked worktrees whose HEAD commit is at least 30 days old. Check for local changes before deciding whether a worktree is still needed.
+- Turn on **GitHub PRs** to send repository and branch names for this directory to GitHub through `gh`. Click a PR number to open it. Matches require the same head repository and exact branch name. Unavailable results are distinct from confirmed empty results. The option resets when you close the window or change folders.
+
 ## CLI
 
 ```bash
