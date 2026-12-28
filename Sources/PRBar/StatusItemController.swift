@@ -4,6 +4,7 @@ import PRBarCore
 
 @MainActor
 final class StatusItemController: NSObject, NSMenuDelegate {
+    private let inbox = InboxWindowController()
     private let store: PRStore
     private let settings: SettingsStore
     private let statusItem: NSStatusItem
@@ -51,6 +52,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         updateStatusButton()
         rebuildMenu()
     }
+
+    @objc private func showInbox() { inbox.show(repos: settings.repos) }
 
     private func updateStatusButton() {
         guard let button = statusItem.button else { return }
@@ -109,6 +112,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
+
+        let inboxItem = NSMenuItem(title: "PR Inbox…", action: #selector(showInbox), keyEquivalent: "i")
+        inboxItem.target = self
+        menu.addItem(inboxItem)
 
         if snapshot.repos.isEmpty {
             let empty = NSMenuItem(
