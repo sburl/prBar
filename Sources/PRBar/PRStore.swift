@@ -61,7 +61,15 @@ final class PRStore {
                 lastError = snapshot.repos.compactMap(\.error).first
             } catch {
                 guard matchesSettings(requested) else { continue }
-                lastError = error.localizedDescription
+                // Keep the last PRs, but mark every row so old or missing
+                // results don't look like a successful refresh.
+                let message = error.localizedDescription
+                var failed = applyingSettings(to: snapshot)
+                for index in failed.repos.indices {
+                    failed.repos[index].error = message
+                }
+                snapshot = failed
+                lastError = message
             }
             return
         }

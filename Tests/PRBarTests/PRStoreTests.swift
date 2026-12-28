@@ -120,6 +120,37 @@ final class PRStoreTests: XCTestCase {
         XCTAssertEqual(result, .completed)
     }
 
+    func testFailedRefreshMarksKeptAndNewReposUntilTheNextSuccess() async throws {
+        let settings = makeSettings()
+        let fetchedAt = Date(timeIntervalSince1970: 1)
+        let pull = PullRequest(
+            repoID: one.id, number: 1, title: "PR",
+            url: try XCTUnwrap(URL(string: "https://github.com/octocat/one/pull/1")),
+            isDraft: false, authorLogin: "octocat"
+        )
+        var requests = 0
+        let store = PRStore(settings: settings) { repos in
+            requests += 1
+            if requests == 2 { throw GitHubError.ghNotFound }
+            return DashboardSnapshot(
+                repos: repos.map { RepoSnapshot(repo: $0, pullRequests: $0.id == self.one.id ? [pull] : []) },
+                fetchedAt: fetchedAt
+            )
+        }
+        await store.refresh()
+        settings.repos = [one, two]
+        await store.refresh()
+
+        let message = GitHubError.ghNotFound.localizedDescription
+        XCTAssertEqual(store.snapshot.repos.map(\.error), [message, message])
+        XCTAssertEqual(store.snapshot.repos.map { $0.visibleCount(includeDependabot: true) }, [1, nil])
+        XCTAssertEqual(store.snapshot.fetchedAt, fetchedAt)
+
+        await store.refresh()
+        XCTAssertFalse(store.snapshot.hasErrors)
+        XCTAssertNil(store.lastError)
+    }
+
     func testRemovingLastRepoDuringFetchClearsTheDashboard() async {
         let settings = makeSettings()
         let store = PRStore(settings: settings) { _ in
