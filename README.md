@@ -52,6 +52,8 @@ Open **Workspace…** from the menu bar. The window scans the visible Git checko
 - **Quiet** highlights linked worktrees whose HEAD commit is at least 30 days old. Check for local changes before deciding whether a worktree is still needed.
 - Turn on **Live GitHub** to check PRs and compare HEAD with the live origin upstream, or the default branch when there’s no origin upstream. Hover over a count to see its base. This uses the GitHub CLI on refresh and every five minutes while the window is open. It sends repository and branch names and may compare previously fetched origin commit IDs via GitHub. It does not run git fetch. Missing branches and incomplete history can make comparisons unavailable. Click a PR number to open it. Matches use the origin tracking branch name if available, otherwise the checkout branch, and require the same head repository. Unavailable results are distinct from confirmed empty results. The option resets when you close the window or change folders.
 
+Choose **Cleanup…** for a read-only review of duplicate clones, old local branches and linked worktrees. Suggestions use local refs, include missing upstream branches and flag last commits at least 30 days old. They never remove files or branches. Verify local changes and remote history before acting.
+
 ## CLI
 
 ```bash
