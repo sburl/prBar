@@ -26,6 +26,10 @@ The CLI is named `prbar-cli` because macOS filesystems treat `prbar` and `PRBar`
 
 See [`config.example.json`](config.example.json) for the file format (`~/.config/prbar/config.json`).
 
+## PR Inbox
+
+Choose **PR Inbox…** from the menu to browse open PRs across your configured repositories, including drafts and dependency updates. Filter by **Needs my review** or **Failing CI** and search by repository, author, number or title. Click the title to open a PR, or the failure or review link to inspect checks or files. Press ⌘R to refresh. If a repository fails to load, previously loaded items are marked as earlier results.
+
 ## Features
 
 - Pick any GitHub repos (`owner/name` or a github.com URL)
