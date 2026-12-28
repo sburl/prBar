@@ -40,6 +40,7 @@ struct WorkspaceView: View {
     @State private var issues: [URL: String] = [:]
     @State private var syncing = false
     @State private var remoteMessage: String?
+    @State private var showingAdvice = false
     @State private var search = ""
     @State private var scope = Scope.all
     @State private var includePRs = false
@@ -77,6 +78,8 @@ struct WorkspaceView: View {
                         if !includePRs && scope == .prs { scope = .all }
                         if !includePRs { remoteMessage = nil }
                     }
+                Button("Cleanup…") { showingAdvice = true }
+                    .disabled(loading || rows.isEmpty)
                 Button { request = UUID() } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                 }.keyboardShortcut("r").disabled(loading)
@@ -107,6 +110,7 @@ struct WorkspaceView: View {
             }.font(.caption).foregroundStyle(.secondary).padding(10)
         }
         .frame(minWidth: 900, minHeight: 420)
+        .sheet(isPresented: $showingAdvice) { WorkspaceAdviceView(rows: rows) }
         .task(id: request) { await refresh() }
         .task(id: includePRs ? scanned : nil) {
             guard includePRs else { syncing = false; return }
