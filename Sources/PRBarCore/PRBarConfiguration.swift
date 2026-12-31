@@ -57,6 +57,10 @@ public struct PRBarConfiguration: Equatable, Sendable, Codable {
         includeDependabotInCounts = try container.decodeIfPresent(Bool.self, forKey: .includeDependabotInCounts) ?? false
         refreshInterval = try container.decodeIfPresent(TimeInterval.self, forKey: .refreshInterval) ?? 120
         repos = try container.decodeIfPresent([TrackedRepo].self, forKey: .repos) ?? []
+        var ids = Set<String>()
+        for repo in repos where !ids.insert(repo.id).inserted {
+            throw PRBarConfigError.duplicateRepo(repo.fullName)
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -122,10 +126,16 @@ public enum PRBarConfigFile {
         from url: URL = PRBarConfigFile.defaultURL(),
         fileManager: FileManager = .default
     ) throws -> PRBarConfiguration {
-        guard fileManager.fileExists(atPath: url.path) else {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            // A link whose target is unavailable is not a fresh install.
+            if (try? fileManager.destinationOfSymbolicLink(atPath: url.path)) != nil {
+                throw PRBarConfigError.unreadable("\(url.path) is a link to a file that doesn’t exist.")
+            }
             return .empty
         }
-        let data = try Data(contentsOf: url)
         do {
             return try JSONDecoder().decode(PRBarConfiguration.self, from: data)
         } catch {
@@ -138,6 +148,8 @@ public enum PRBarConfigFile {
         to url: URL = PRBarConfigFile.defaultURL(),
         fileManager: FileManager = .default
     ) throws {
+        // Atomic writes replace a symlink itself, so write to the file it points at.
+        let url = url.resolvingSymlinksInPath()
         try fileManager.createDirectory(
             at: url.deletingLastPathComponent(),
             withIntermediateDirectories: true

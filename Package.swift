@@ -30,7 +30,7 @@ let package = Package(
         ),
         .testTarget(
             name: "PRBarTests",
-            dependencies: ["PRBarCore"],
+            dependencies: ["PRBarCore", "PRBar"],
             path: "Tests/PRBarTests"
         ),
     ]

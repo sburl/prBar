@@ -4,10 +4,12 @@ import PRBarCore
 
 @MainActor
 final class StatusItemController: NSObject, NSMenuDelegate {
+    private let inbox = InboxWindowController()
     private let store: PRStore
     private let settings: SettingsStore
     private let statusItem: NSStatusItem
     private var menu: NSMenu
+    private let workspace = WorkspaceWindowController()
     private let onEditRepos: () -> Void
 
     init(store: PRStore, settings: SettingsStore, onEditRepos: @escaping () -> Void) {
@@ -37,6 +39,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             _ = settings.includeDependabot
             _ = settings.repos
             _ = settings.refreshInterval
+            _ = settings.menuWarning
         } onChange: { [weak self] in
             Task { @MainActor in
                 self?.render()
@@ -49,6 +52,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         updateStatusButton()
         rebuildMenu()
     }
+
+    @objc private func showInbox() { inbox.show(repos: settings.repos) }
 
     private func updateStatusButton() {
         guard let button = statusItem.button else { return }
@@ -74,6 +79,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         button.appearsDisabled = store.lastError != nil && store.snapshot.fetchedAt == nil
     }
 
+    @objc func showWorkspace() { workspace.show() }
+
     private func rebuildMenu() {
         menu.removeAllItems()
         let include = settings.includeDependabot
@@ -87,6 +94,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         header.isEnabled = false
         menu.addItem(header)
 
+        if let warning = settings.menuWarning {
+            let item = NSMenuItem(title: warning, action: #selector(editRepos(_:)), keyEquivalent: "")
+            item.target = self
+            item.toolTip = settings.loadError ?? settings.saveError
+            menu.addItem(item)
+        }
+
         if let fetchedAt = snapshot.fetchedAt, !snapshot.repos.isEmpty {
             let updated = NSMenuItem(
                 title: "Updated \(Self.relativeDateFormatter.localizedString(for: fetchedAt, relativeTo: Date()))",
@@ -98,6 +112,10 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
+
+        let inboxItem = NSMenuItem(title: "PR Inbox…", action: #selector(showInbox), keyEquivalent: "i")
+        inboxItem.target = self
+        menu.addItem(inboxItem)
 
         if snapshot.repos.isEmpty {
             let empty = NSMenuItem(
@@ -135,6 +153,13 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             note.isEnabled = false
             menu.addItem(note)
         }
+
+        let workspaceItem = NSMenuItem(
+            title: "Workspace…", action: #selector(showWorkspace), keyEquivalent: "w"
+        )
+        workspaceItem.keyEquivalentModifierMask = [.command, .shift]
+        workspaceItem.target = self
+        menu.addItem(workspaceItem)
 
         let reposItem = NSMenuItem(
             title: "Repos…",
