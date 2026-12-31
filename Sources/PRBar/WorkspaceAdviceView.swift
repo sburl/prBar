@@ -14,7 +14,7 @@ struct WorkspaceAdviceView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Cleanup suggestions").font(.title2.bold())
-                Text("Based on local Git data as of your last fetch. PRBar won’t change anything, and being listed doesn’t mean something is safe to delete.")
+                Text("Based on local Git data as of your last fetch. prBar won’t change anything, and being listed doesn’t mean something is safe to delete.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }.padding(16)

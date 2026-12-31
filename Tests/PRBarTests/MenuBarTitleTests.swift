@@ -5,11 +5,11 @@ final class MenuBarTitleTests: XCTestCase {
     func testLargeWorkspaceShowsLabeledTotalAndFlagsFailures() {
         let repos = (1...14).map { RepoSnapshot(repo: TrackedRepo(owner: "org", name: String($0))) }
         var snapshot = DashboardSnapshot(repos: repos, fetchedAt: Date())
-        XCTAssertEqual(snapshot.menuBarTitle(includeDependabot: false), "PRBar 0")
+        XCTAssertEqual(snapshot.menuBarTitle(includeDependabot: false), "prBar 0")
         snapshot.repos[0].pullRequests = [.fixture(repoID: "org/1", number: 1, author: "app/dependabot")]
         snapshot.repos[1].error = "offline"
-        XCTAssertEqual(snapshot.menuBarTitle(includeDependabot: false), "PRBar 0 !")
-        XCTAssertEqual(snapshot.menuBarTitle(includeDependabot: true), "PRBar 1 !")
+        XCTAssertEqual(snapshot.menuBarTitle(includeDependabot: false), "prBar 0 !")
+        XCTAssertEqual(snapshot.menuBarTitle(includeDependabot: true), "prBar 1 !")
     }
 
     func testCompactPerRepoCounts() {
@@ -146,6 +146,6 @@ final class MenuBarTitleTests: XCTestCase {
     }
 
     func testEmptyTitle() {
-        XCTAssertEqual(DashboardSnapshot.empty.menuBarTitle(includeDependabot: false), "PRBar")
+        XCTAssertEqual(DashboardSnapshot.empty.menuBarTitle(includeDependabot: false), "prBar")
     }
 }

@@ -18,7 +18,7 @@ struct ReposSettingsView: View {
                 Label("Couldn’t load settings", systemImage: "exclamationmark.triangle")
             } description: {
                 Text(loadError)
-                Text("Saving is disabled. Fix ~/.config/prbar/config.json and reopen PRBar.")
+                Text("Saving is disabled. Fix ~/.config/prbar/config.json and reopen prBar.")
             }
             .textSelection(.enabled)
             .frame(minWidth: 560, minHeight: 400)
@@ -192,7 +192,7 @@ final class ReposWindowController: NSObject, NSWindowDelegate {
             let view = ReposSettingsView(settings: settings)
             let hosting = NSHostingController(rootView: view)
             let window = NSWindow(contentViewController: hosting)
-            window.title = "PRBar Repos"
+            window.title = "prBar Repos"
             window.styleMask = [.titled, .closable, .resizable]
             window.setContentSize(NSSize(width: 600, height: 440))
             window.isReleasedWhenClosed = false

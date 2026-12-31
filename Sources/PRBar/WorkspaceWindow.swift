@@ -9,7 +9,7 @@ final class WorkspaceWindowController: NSObject, NSWindowDelegate {
     func show() {
         if window == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: WorkspaceView()))
-            window.title = "PRBar Workspace"
+            window.title = "prBar Workspace"
             window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             window.setContentSize(NSSize(width: 1080, height: 630))
             window.center()

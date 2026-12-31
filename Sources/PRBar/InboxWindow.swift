@@ -11,7 +11,7 @@ final class InboxWindowController: NSObject, NSWindowDelegate {
     func show(repos: [TrackedRepo]) {
         if window == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: InboxView(model: model)))
-            window.title = "PRBar Inbox"
+            window.title = "prBar Inbox"
             window.styleMask = [.titled, .closable, .resizable, .miniaturizable]
             window.setContentSize(NSSize(width: 980, height: 600))
             window.center()
@@ -202,7 +202,7 @@ private struct InboxView: View {
     @ViewBuilder private var emptyState: some View {
         if model.repos.isEmpty {
             ContentUnavailableView("No repositories", systemImage: "tray",
-                description: Text("Add repositories in PRBar’s Repos window."))
+                description: Text("Add repositories in prBar’s Repos window."))
         } else if !model.items.isEmpty {
             ContentUnavailableView("No matching pull requests", systemImage: "line.3.horizontal.decrease.circle",
                 description: Text("Try another filter or search term."))
