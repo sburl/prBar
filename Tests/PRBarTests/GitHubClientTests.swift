@@ -113,6 +113,32 @@ final class GitHubClientTests: XCTestCase {
         XCTAssertEqual(snapshot.menuBarTitle(includeDependabot: false), "1·1")
     }
 
+    func testFetchPerRepoFallbackShowsNoCheckGlyph() async throws {
+        let repos = [TrackedRepo(owner: "octocat", name: "one", shortLabel: "O1")]
+        let runner = MockRunner { _, arguments in
+            if arguments.contains("graphql") {
+                // Not valid batched JSON, so fetchDashboard falls back to `gh pr list`.
+                return ProcessResult(exitCode: 0, stdout: Data("7\n".utf8), stderr: Data())
+            }
+            let json = """
+            [{"author":{"login":"octocat"},"isDraft":false,"number":3,"title":"pr","url":"https://github.com/octocat/one/pull/3"}]
+            """
+            return ProcessResult(exitCode: 0, stdout: Data(json.utf8), stderr: Data())
+        }
+
+        let client = try GitHubClient(
+            runner: runner,
+            ghURL: URL(fileURLWithPath: "/usr/bin/gh")
+        )
+        let snapshot = await client.fetchDashboard(repos: repos, now: Date(timeIntervalSince1970: 0))
+        let pr = try XCTUnwrap(snapshot.repos.first?.pullRequests.first)
+        XCTAssertNil(pr.checkStatus)
+        XCTAssertFalse(pr.isInMergeQueue)
+        XCTAssertEqual(pr.checkGlyphs, "·")
+        XCTAssertNil(pr.checkSummary)
+        XCTAssertEqual(pr.menuTitle(markDependabot: true), "       ·  #3  pr")
+    }
+
     func testBatchedGraphQLDashboard() async throws {
         let repos = [
             TrackedRepo(owner: "octocat", name: "one", shortLabel: "O1"),
@@ -128,7 +154,16 @@ final class GitHubClientTests: XCTestCase {
                 "number":1,"title":"pr one","url":"https://github.com/octocat/one/pull/1",
                 "isDraft":false,"createdAt":"2026-08-12T10:00:00Z",
                 "author":{"login":"octocat"},
-                "reviewDecision":"APPROVED"
+                "reviewDecision":"APPROVED",
+                "isInMergeQueue":true,
+                "commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"PENDING"}}}]}
+              },{
+                "number":2,"title":"no checks","url":"https://github.com/octocat/one/pull/2",
+                "isDraft":false,"createdAt":"2026-08-12T10:00:00Z",
+                "author":{"login":"octocat"},
+                "reviewDecision":null,
+                "isInMergeQueue":false,
+                "commits":{"nodes":[{"commit":{"statusCheckRollup":null}}]}
               }]
             }
           },
@@ -151,6 +186,11 @@ final class GitHubClientTests: XCTestCase {
         XCTAssertEqual(pr.number, 1)
         XCTAssertEqual(pr.reviewDecision, .approved)
         XCTAssertNotNil(pr.createdAt)
+        XCTAssertEqual(pr.checkStatus, .pending)
+        XCTAssertTrue(pr.isInMergeQueue)
+        let unchecked = try XCTUnwrap(snapshots[0].pullRequests.last)
+        XCTAssertNil(unchecked.checkStatus)
+        XCTAssertFalse(unchecked.isInMergeQueue)
         XCTAssertEqual(snapshots[1].error, "repo not found or inaccessible")
     }
 
