@@ -447,7 +447,16 @@ public struct DashboardSnapshot: Equatable, Sendable {
     }
 
     public func menuBarTitle(includeDependabot: Bool) -> String {
-        guard !repos.isEmpty else { return "PRBar" }
+        guard !repos.isEmpty else { return "prBar" }
+        // Keep a large workspace recognizable even when menu-bar space is tight.
+        if repos.count > 6 {
+            guard fetchedAt != nil || repos.contains(where: { !$0.pullRequests.isEmpty }) else {
+                return hasErrors ? "prBar !" : "prBar"
+            }
+            if repos.allSatisfy({ $0.error != nil && $0.pullRequests.isEmpty }) { return "prBar !" }
+            let total = totalVisible(includeDependabot: includeDependabot)
+            return "prBar \(total)" + (hasErrors ? " !" : "")
+        }
         let shown = repos.compactMap { snapshot -> String? in
             guard let value = snapshot.visibleCount(includeDependabot: includeDependabot) else {
                 return "—"

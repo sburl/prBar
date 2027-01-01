@@ -13,6 +13,21 @@ struct ReposSettingsView: View {
     @State private var selection = Set<String>()
 
     var body: some View {
+        if let loadError = settings.loadError {
+            ContentUnavailableView {
+                Label("Couldn’t load settings", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(loadError)
+                Text("Saving is disabled. Fix ~/.config/prbar/config.json and reopen prBar.")
+            }
+            .textSelection(.enabled)
+            .frame(minWidth: 560, minHeight: 400)
+        } else {
+            repoEditor
+        }
+    }
+
+    private var repoEditor: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Tracked repositories")
                 .font(.headline)
@@ -67,9 +82,18 @@ struct ReposSettingsView: View {
                     .font(.callout)
             }
 
-            Text("Saved to ~/.config/prbar/config.json")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if let saveError = settings.saveError {
+                HStack {
+                    Text("Changes not saved to ~/.config/prbar/config.json. \(saveError)")
+                        .foregroundStyle(.red)
+                        .font(.callout)
+                    Button("Retry", action: settings.persist)
+                }
+            } else {
+                Text("Saved to ~/.config/prbar/config.json")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(16)
         .frame(minWidth: 560, minHeight: 400)
@@ -168,7 +192,7 @@ final class ReposWindowController: NSObject, NSWindowDelegate {
             let view = ReposSettingsView(settings: settings)
             let hosting = NSHostingController(rootView: view)
             let window = NSWindow(contentViewController: hosting)
-            window.title = "PRBar Repos"
+            window.title = "prBar Repos"
             window.styleMask = [.titled, .closable, .resizable]
             window.setContentSize(NSSize(width: 600, height: 440))
             window.isReleasedWhenClosed = false
